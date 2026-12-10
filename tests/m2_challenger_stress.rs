@@ -55,6 +55,7 @@ fn make_usb_summary(id_suffix: &str, speed: u32, headline: &str) -> DeviceSummar
         data_rate: None,
         cable: None,
         typec_port: None,
+        thunderbolt_router: None,
         power_delivery: None,
         usb_device: Some(UsbDevice {
             bus_port: bus_port.clone(),
@@ -97,6 +98,7 @@ fn make_port_summary(port_num: i32, headline: &str) -> DeviceSummary {
             port_number: port_num,
             ..Default::default()
         }),
+        thunderbolt_router: None,
         power_delivery: None,
         usb_device: None,
         properties: vec![("port_name".into(), port_name)],

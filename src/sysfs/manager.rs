@@ -1,6 +1,8 @@
 //! Top-level snapshot: enumerate USB + Type-C + PD via [`Sysfs`], build
 //! [`DeviceSummary`] aggregates.
 
+use std::collections::HashSet;
+
 use crate::cable::CableInfo;
 use crate::power::PowerDeliveryPort;
 use crate::summary::DeviceSummary;
@@ -361,16 +363,21 @@ impl DeviceManager {
 /// Build per-device summaries from the structured snapshot inputs. Public so
 /// callers using a non-sysfs backend can still get the aggregate view.
 ///
-/// `tb` is retained for API compatibility. USB4 is reported system-wide by
-/// [`crate::altmode::analyze`], never attributed to an uncorrelated Type-C port.
+/// Build per-device summaries from the structured snapshot inputs. Public so
+/// callers using a non-sysfs backend can still get the aggregate view.
+///
+/// Thunderbolt / USB4 routers are rendered as their own summary entries so
+/// a peer device reachable over a tb-peer cable (e.g. a connected Legion
+/// laptop) appears in the device list.
 pub fn build_summaries(
     usb: &[UsbDevice],
     ports: &[TypeCPort],
     pd: &[PowerDeliveryPort],
-    _tb: &[ThunderboltRouter],
+    tb: &[ThunderboltRouter],
 ) -> Vec<DeviceSummary> {
-    let mut out = Vec::with_capacity(usb.len() + ports.len());
+    let mut out = Vec::with_capacity(usb.len() + ports.len() + tb.len());
 
+    let mut claimed_by_location: HashSet<String> = HashSet::new();
     for tc in ports {
         // Pairing precedence:
         //   1. The partner's `usb_power_delivery` symlink — the kernel's
@@ -402,23 +409,33 @@ pub fn build_summaries(
         // directory (e.g. `2-2`) — the kernel's canonical port↔USB-device
         // linkage, same shape as the `usb_power_delivery` symlink pairing.
         // If empty (e.g. UCSI without ACPI DT connector mapping), fall back to
-        // matching by physical port location.
-        let usb_match = tc.partner.as_ref().and_then(|pa| {
+        // matching by physical port location. When the fallback is used, mark
+        // the matched device as claimed so a second port sharing an identical
+        // physical location (e.g. two ports both labeled "left upper") doesn't
+        // both claim the same USB device.
+        let mut usb_match: Option<&UsbDevice> = None;
+        let mut used_location_fallback = false;
+        if let Some(pa) = &tc.partner {
             if !pa.usb_name.is_empty() {
-                usb.iter().find(|d| d.bus_port == pa.usb_name)
+                usb_match = usb.iter().find(|d| d.bus_port == pa.usb_name);
             } else if !tc.port_location.is_empty() {
-                usb.iter().find(|d| {
-                    !d.is_root_hub
+                usb_match = usb.iter().find(|d| {
+                    !claimed_by_location.contains(&d.bus_port)
+                        && !d.is_root_hub
                         && !d.is_hub
                         && d.removable != "fixed"
                         && d.port_connect_type != "hardwired"
                         && !d.port_location.is_empty()
                         && d.port_location == tc.port_location
-                })
-            } else {
-                None
+                });
+                used_location_fallback = usb_match.is_some();
             }
-        });
+        }
+        if used_location_fallback {
+            if let Some(d) = usb_match {
+                claimed_by_location.insert(d.bus_port.clone());
+            }
+        }
         let cable = tc.cable.as_ref().map(CableInfo::from_typec_cable);
         let summary = DeviceSummary::from_typec_port(tc, pd_match, cable, usb_match);
         out.push(summary);
@@ -429,6 +446,10 @@ pub fn build_summaries(
             continue;
         }
         out.push(DeviceSummary::from_usb_device(d));
+    }
+
+    for t in tb {
+        out.push(DeviceSummary::from_thunderbolt_router(t));
     }
 
     out

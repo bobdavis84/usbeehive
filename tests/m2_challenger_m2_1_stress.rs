@@ -78,6 +78,7 @@ fn make_usb_summary(
         data_rate: None,
         cable: None,
         typec_port: None,
+        thunderbolt_router: None,
         power_delivery: None,
         usb_device: Some(UsbDevice {
             bus_port: bus_port.into(),
@@ -125,6 +126,7 @@ fn make_port_summary(port_name: &str, port_number: i32, headline: &str) -> Devic
             port_number,
             ..Default::default()
         }),
+        thunderbolt_router: None,
         power_delivery: None,
         usb_device: None,
         properties: vec![("data_role".into(), "host".into())],

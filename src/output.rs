@@ -148,6 +148,7 @@ pub(crate) fn print_text_iter<W: Write>(
             Category::TypeCPort => CYAN,
             Category::Hub => BLUE,
             Category::UsbDevice => GREEN,
+            Category::Thunderbolt => MAGENTA,
         };
         writeln!(w, "{BOLD}{color}{}{RESET}", dev.headline)?;
         if !dev.subtitle.is_empty() {
@@ -255,6 +256,17 @@ pub fn print_tree<W: Write>(w: &mut W, mgr: &DeviceManager) -> io::Result<()> {
             printed_anything = true;
         }
     }
+    // Thunderbolt / USB4 routers — host adapters and peer devices on the
+    // domain. Rendered as their own block so a tb-peer connection is visible.
+    for s in mgr.devices() {
+        if s.category == Category::Thunderbolt {
+            if printed_anything {
+                writeln!(w)?;
+            }
+            print_thunderbolt_summary(w, s)?;
+            printed_anything = true;
+        }
+    }
     if printed_anything {
         writeln!(w)?;
     }
@@ -305,6 +317,68 @@ fn print_typec_summary<W: Write>(w: &mut W, dev: &DeviceSummary) -> io::Result<(
     }
     write_power_lines(w, &dev.power)?;
     for (key, value) in &dev.properties {
+        write_property(w, key, value)?;
+    }
+    Ok(())
+}
+
+fn print_thunderbolt_summary<W: Write>(w: &mut W, dev: &DeviceSummary) -> io::Result<()> {
+    let router = dev.thunderbolt_router.as_ref().unwrap();
+    let role = if router.is_host {
+        "host adapter"
+    } else {
+        "peer device"
+    };
+    let usb4 = if router.supports_usb4() {
+        " (USB4)"
+    } else {
+        ""
+    };
+    writeln!(
+        w,
+        "{BOLD}{MAGENTA}{}{RESET}  {DIM}{}{RESET}{usb4}",
+        dev.headline, role
+    )?;
+    if !dev.subtitle.is_empty() {
+        writeln!(w, "  {}", dev.subtitle)?;
+    }
+    let mut speed_shown = false;
+    if let Some(speed) = router.rx_speed_gbps {
+        writeln!(w, "  {DIM}• {RESET}Link: {speed} Gb/s per lane")?;
+        speed_shown = true;
+    }
+    if let Some(lanes) = router.rx_lanes {
+        if speed_shown {
+            write!(w, "  {DIM}   {RESET}")?;
+        } else {
+            write!(w, "  {DIM}• {RESET}")?;
+        }
+        writeln!(w, "{lanes} lane(s)")?;
+    }
+    if let Some(auth) = router.authorized {
+        writeln!(
+            w,
+            "  {DIM}• {RESET}Authorized: {}",
+            if auth { "yes" } else { "no" }
+        )?;
+    }
+    for (key, value) in &dev.properties {
+        if matches!(
+            key.as_str(),
+            "route"
+                | "domain"
+                | "generation"
+                | "generation.reported"
+                | "authorized"
+                | "rx_speed_gbps"
+                | "rx_lanes"
+                | "tx_speed_gbps"
+                | "tx_lanes"
+                | "unique_id"
+                | "usb4"
+        ) {
+            continue; // already rendered above
+        }
         write_property(w, key, value)?;
     }
     Ok(())
@@ -472,6 +546,7 @@ pub(crate) fn device_json(dev: &DeviceSummary, show_raw: bool) -> Value {
         Category::TypeCPort => "typec",
         Category::Hub => "hub",
         Category::UsbDevice => "usb",
+        Category::Thunderbolt => "tb",
     };
     let mut obj = Map::new();
     obj.insert("category".into(), Value::String(category.into()));

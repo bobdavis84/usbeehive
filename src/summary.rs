@@ -23,6 +23,7 @@ use crate::cable::CableInfo;
 use crate::diagnostic::ChargingDiagnostic;
 use crate::pd::{decode_id_header, decode_ufp_vdo_highest_speed, product_type_label, ProductType};
 use crate::power::PowerDeliveryPort;
+use crate::thunderbolt::ThunderboltRouter;
 use crate::typec::{TypeCPort, TypeCPowerSupply};
 use crate::usb::{UsbDevice, UsbInterface};
 use crate::usbclass;
@@ -37,6 +38,9 @@ pub enum Category {
     TypeCPort,
     /// USB hub (`device_class == 0x09`).
     Hub,
+    /// Thunderbolt / USB4 router (host adapter or downstream device on a
+    /// Thunderbolt domain). Published under `/sys/bus/thunderbolt/devices/`.
+    Thunderbolt,
 }
 
 /// Connection / power flow status surfaced to the UI layer.
@@ -226,6 +230,8 @@ pub struct DeviceSummary {
     pub usb_device: Option<UsbDevice>,
     /// Original Type-C port, if this summary describes one.
     pub typec_port: Option<TypeCPort>,
+    /// Original Thunderbolt router, if this summary describes one.
+    pub thunderbolt_router: Option<ThunderboltRouter>,
     /// Companion PD port for `typec_port`.
     pub power_delivery: Option<PowerDeliveryPort>,
     /// Decoded cable info attached to `typec_port`.
@@ -562,6 +568,8 @@ impl DeviceSummary {
     pub fn id(&self) -> String {
         if let Some(p) = &self.typec_port {
             format!("typec:{}", p.port_name)
+        } else if let Some(t) = &self.thunderbolt_router {
+            format!("tb:{}", t.route)
         } else if let Some(d) = &self.usb_device {
             format!("usb:{}", d.bus_port)
         } else {
@@ -857,6 +865,7 @@ impl DeviceSummary {
             data_rate,
             usb_device: Some(dev.clone()),
             typec_port: None,
+            thunderbolt_router: None,
             power_delivery: None,
             cable: None,
         }
@@ -913,6 +922,7 @@ impl DeviceSummary {
             data_rate: None,
             usb_device: None,
             typec_port: Some(port.clone()),
+            thunderbolt_router: None,
             power_delivery: pd,
             cable: cable_info,
         };
@@ -1315,6 +1325,103 @@ impl DeviceSummary {
             contract_mw,
             power_role: role,
         };
+
+        s
+    }
+
+    /// Build a summary for a [`ThunderboltRouter`].
+    ///
+    /// Host adapters (`-0` route) are the local controller; non-host routers
+    /// are peer devices reachable through a Thunderbolt / USB4 link — e.g. a
+    /// connected Legion laptop over a tb-peer cable.
+    pub fn from_thunderbolt_router(router: &ThunderboltRouter) -> DeviceSummary {
+        let mut s = DeviceSummary {
+            category: Category::Thunderbolt,
+            device_class: DeviceClass::Unknown,
+            device_subclass: String::new(),
+            status: Status::Connected,
+            headline: if router.is_host {
+                "Thunderbolt Host".into()
+            } else {
+                format!("Thunderbolt {}", router.route)
+            },
+            subtitle: String::new(),
+            icon: "network-wired".into(),
+            vendor: String::new(),
+            product: String::new(),
+            vendor_id: router.vendor_id,
+            product_id: router.device_id,
+            primary_driver: String::new(),
+            properties: Vec::new(),
+            link_speed_mbps: router
+                .rx_speed_gbps
+                .map(|g| g * 1000)
+                .or_else(|| router.tx_speed_gbps.map(|g| g * 1000))
+                .unwrap_or(0),
+            usb_version: String::new(),
+            power: PowerSummary::default(),
+            charging_diag: None,
+            data_rate: None,
+            usb_device: None,
+            typec_port: None,
+            thunderbolt_router: Some(router.clone()),
+            power_delivery: None,
+            cable: None,
+        };
+
+        if !router.vendor_name.is_empty() && !vendor::is_hex_fallback(&router.vendor_name) {
+            s.vendor = router.vendor_name.clone();
+        }
+        if !router.device_name.is_empty() {
+            s.product = router.device_name.clone();
+        }
+        if !s.vendor.is_empty() && !s.product.is_empty() {
+            s.subtitle = format!("{} — {}", s.vendor, s.product);
+        } else if !s.product.is_empty() {
+            s.subtitle = s.product.clone();
+        } else if !s.vendor.is_empty() {
+            s.subtitle = s.vendor.clone();
+        } else {
+            s.subtitle = if router.is_host {
+                "Local controller".into()
+            } else {
+                "Peer device".into()
+            };
+        }
+
+        s.properties.push(("route".into(), router.route.clone()));
+        s.properties
+            .push(("domain".into(), router.domain.to_string()));
+        s.properties
+            .push(("generation".into(), router.generation.to_string()));
+        if let Some(gen) = router.reported_generation {
+            s.properties
+                .push(("generation.reported".into(), gen.to_string()));
+        }
+        if let Some(auth) = router.authorized {
+            s.properties.push(("authorized".into(), auth.to_string()));
+        }
+        if let Some(speed) = router.rx_speed_gbps {
+            s.properties
+                .push(("rx_speed_gbps".into(), speed.to_string()));
+        }
+        if let Some(lanes) = router.rx_lanes {
+            s.properties.push(("rx_lanes".into(), lanes.to_string()));
+        }
+        if let Some(speed) = router.tx_speed_gbps {
+            s.properties
+                .push(("tx_speed_gbps".into(), speed.to_string()));
+        }
+        if let Some(lanes) = router.tx_lanes {
+            s.properties.push(("tx_lanes".into(), lanes.to_string()));
+        }
+        if !router.unique_id.is_empty() {
+            s.properties
+                .push(("unique_id".into(), router.unique_id.clone()));
+        }
+        if router.supports_usb4() {
+            s.properties.push(("usb4".into(), "true".into()));
+        }
 
         s
     }

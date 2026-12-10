@@ -12,7 +12,7 @@ function Pill({ tone, children }: { tone: string; children: React.ReactNode }) {
 function DeviceName({ device }: { device: Device }) { return <><strong>{device.headline}</strong><span className="secondary">{device.subtitle || device.category}</span></>; }
 function Fact({ label, value, note }: { label: string; value: string; note?: string }) { return <div className="fact"><span>{label}</span><strong className="num">{value}</strong>{note && <small>{note}</small>}</div>; }
 function Pair({ label, value }: { label: string; value: string }) { return <div className="pair"><dt>{label}</dt><dd>{value || 'Not reported'}</dd></div>; }
-function stateLabel(d: Device) { return d.category === 'TypeCPort' ? (d.status === 'Empty' ? 'Available port' : 'Connected port') : d.category === 'Hub' ? 'USB hub' : d.device_class.replace(/([a-z])([A-Z])/g, '$1 $2'); }
+function stateLabel(d: Device) { return d.category === 'TypeCPort' ? (d.status === 'Empty' ? 'Available port' : 'Connected port') : d.category === 'Hub' ? 'USB hub' : d.category === 'Thunderbolt' ? (d.thunderbolt_router?.is_host ? 'Thunderbolt host' : 'Thunderbolt peer') : d.device_class.replace(/([a-z])([A-Z])/g, '$1 $2'); }
 function changeLabel(kind: string): string {
   return ({ connected: 'Connected', disconnected: 'Disconnected', changed: 'Connection changed', power_warning: 'Charging limitation detected', power_restored: 'Charging limitation cleared', data_warning: 'Data link degraded', data_restored: 'Data link restored' } as Record<string, string>)[kind] || 'Connection changed';
 }

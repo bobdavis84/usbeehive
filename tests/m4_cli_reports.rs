@@ -284,3 +284,14 @@ fn filtered_json_keeps_array_contract() {
         serde_json::json!([])
     );
 }
+#[test]
+fn diff_rejects_parent_dir_traversal_without_stdout() {
+    let o = run(&["diff", "../nonexistent.json", "live"]);
+    assert!(!o.status.success());
+    assert!(o.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&o.stderr).contains(".."),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+}

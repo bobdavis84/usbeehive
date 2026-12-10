@@ -36,6 +36,7 @@ export interface Device {
   data_rate: null | { verdict: string; summary: string; detail: string; is_warning: boolean; capable_mbps: number; functional_floor_mbps: number };
   usb_device: null | { bus_port: string; serial?: string; parent_bus_port?: string; interfaces?: Interface[]; port_location?: string };
   typec_port: null | { port_name: string; port_number: number; partner?: { usb_name?: string } | null; port_location?: string };
+  thunderbolt_router?: null | { route: string; domain: number; is_host: boolean; generation: number; vendor_name: string; device_name: string; unique_id: string; authorized: boolean | null; rx_speed_gbps: number | null; rx_lanes: number | null; tx_speed_gbps: number | null; tx_lanes: number | null; supports_usb4: boolean };
   cable: null | { max_watts?: number; vendor_name?: string; cable_type?: string; speed?: string | null; current_rating?: string | null; trust?: { trust_level?: string; notes?: string[] } };
   power_delivery: null | { source_capabilities: { index: number; voltage_mv: number; max_voltage_mv: number; current_ma: number; power_mw: number; is_active: boolean; type?: string }[] };
 }
@@ -86,12 +87,16 @@ export function connectionPath(d: Device, all: Device[]) {
 
   const origin = d.typec_port
     ? `${d.headline}${locSuffix}`
+    : d.thunderbolt_router
+    ? `${d.headline} (domain ${d.thunderbolt_router.domain})`
     : linkedPort
     ? `${linkedPort.headline}${locSuffix}`
     : parent?.headline || (props(d).get('port.id') ? `${props(d).get('port.id')}${locSuffix}` : 'USB bus');
 
   const middle = d.typec_port
     ? (d.cable ? 'Cable e-marker available' : linkedUsb ? `${speed(linkedUsb.link_speed_mbps)} link` : 'Cable not reported')
+    : d.thunderbolt_router
+    ? `${speed(d.link_speed_mbps)} Thunderbolt link`
     : parent
     ? 'Through hub'
     : linkedPort
@@ -100,6 +105,8 @@ export function connectionPath(d: Device, all: Device[]) {
 
   const end = d.typec_port
     ? (linkedUsb ? linkedUsb.headline : d.status === 'Empty' ? 'No device attached' : 'USB device not correlated')
+    : d.thunderbolt_router
+    ? (d.thunderbolt_router.is_host ? 'Local host adapter' : 'Peer device')
     : d.headline;
 
   return { origin, middle, end, location: portLoc };
@@ -123,6 +130,13 @@ export function meaningfulProps(d: Device): [string, string][] {
     "pd_contract",
     "transport.dp_altmode",
     "transport.tb",
+    "route",
+    "domain",
+    "generation",
+    "authorized",
+    "rx_speed_gbps",
+    "tx_speed_gbps",
+    "usb4",
   ];
   const map = props(d);
   const out: [string, string][] = [];

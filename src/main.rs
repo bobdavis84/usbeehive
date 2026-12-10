@@ -85,8 +85,33 @@ enum Command {
 }
 
 fn read_snapshot(path: &std::path::Path) -> io::Result<usbeehive::Snapshot> {
+    if path
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "snapshot path must not contain parent directory traversal ('..')",
+        ));
+    }
+    let canonical = std::fs::canonicalize(path)?;
+    let file = std::fs::OpenOptions::new().read(true).open(&canonical)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "snapshot path must be a regular file",
+        ));
+    }
+    const MAX_SNAPSHOT_BYTES: u64 = 64 * 1024 * 1024;
+    if meta.len() > MAX_SNAPSHOT_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "snapshot file exceeds maximum allowed size (64 MiB)",
+        ));
+    }
     let value: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(path)?).map_err(io::Error::other)?;
+        serde_json::from_reader(io::BufReader::new(file)).map_err(io::Error::other)?;
     if !value.is_object() || value.get("summaries").is_none() {
         return Err(io::Error::other(
             "expected a snapshot object with summaries",

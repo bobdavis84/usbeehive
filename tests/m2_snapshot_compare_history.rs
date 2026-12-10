@@ -45,6 +45,7 @@ fn make_sample_usb_summary(bus_port: &str, speed: u32, headline: &str) -> Device
         data_rate: None,
         cable: None,
         typec_port: None,
+        thunderbolt_router: None,
         power_delivery: None,
         usb_device: Some(UsbDevice {
             bus_port: bus_port.into(),
@@ -85,6 +86,7 @@ fn make_sample_port_summary(port_name: &str, port_number: i32, headline: &str) -
             port_number,
             ..Default::default()
         }),
+        thunderbolt_router: None,
         power_delivery: None,
         usb_device: None,
         properties: vec![],

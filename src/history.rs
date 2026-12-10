@@ -1029,6 +1029,7 @@ mod tests {
                 ..Default::default()
             }),
             typec_port: None,
+            thunderbolt_router: None,
             power_delivery: None,
             cable: None,
         }
